@@ -17,6 +17,7 @@
 #include "livekit/video_track.h"
 
 #include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -63,6 +64,56 @@ livekit::EncodedFrameType ToNativeEncodedFrameType(EncodedFrameType frame_type) 
     case EncodedFrameType::Delta:
       return livekit::EncodedFrameType::kDelta;
   }
+}
+
+// Returns the offset of a three-byte Annex B start code, or size if none remains.
+size_t FindShortH264StartCode(const uint8_t* data, size_t size, size_t scan) {
+  while (scan < size) {
+    const auto* one = static_cast<const uint8_t*>(
+        std::memchr(data + scan, 1, size - scan));
+    if (!one) {
+      break;
+    }
+    const size_t index = one - data;
+    if (data[index - 1] == 0 && data[index - 2] == 0 &&
+        (index == 2 || data[index - 3] != 0)) {
+      return index - 2;
+    }
+    scan = index + 1;
+  }
+  return size;
+}
+
+// H.264 RTP depacketization emits four-byte Annex B start codes. Match that
+// representation before FrameCryptor authenticates the unencrypted header.
+webrtc::scoped_refptr<webrtc::EncodedImageBuffer> CopyEncodedPayload(
+    EncodedVideoCodec codec,
+    const uint8_t* data,
+    size_t size) {
+  if (codec != EncodedVideoCodec::H264) {
+    return webrtc::EncodedImageBuffer::Create(data, size);
+  }
+  const size_t first = FindShortH264StartCode(data, size, 2);
+  if (first == size) {
+    return webrtc::EncodedImageBuffer::Create(data, size);
+  }
+
+  size_t padded_size = size;
+  for (size_t start = first; start < size;
+       start = FindShortH264StartCode(data, size, start + 3)) {
+    ++padded_size;
+  }
+  auto buffer = webrtc::EncodedImageBuffer::Create(padded_size);
+  uint8_t* out = buffer->data();
+  size_t copied = 0;
+  for (size_t start = first; start < size;
+       start = FindShortH264StartCode(data, size, start + 3)) {
+    out = std::copy(data + copied, data + start, out);
+    *out++ = 0;
+    copied = start;
+  }
+  std::copy(data + copied, data + size, out);
+  return buffer;
 }
 
 }  // namespace
@@ -283,8 +334,48 @@ bool VideoTrackSource::capture_encoded_frame(
   auto buffer = webrtc::make_ref_counted<livekit::EncodedVideoFrameBuffer>(
       width, height, ToNativeEncodedCodec(encoded_frame.codec),
       ToNativeEncodedFrameType(encoded_frame.frame_type),
-      webrtc::EncodedImageBuffer::Create(payload.data(), payload.size()),
-      source_->keyframe_request_flag(), source_->rate_control_state());
+      CopyEncodedPayload(encoded_frame.codec, payload.data(), payload.size()),
+      source_->encoded_signals());
+
+  auto frame = webrtc::VideoFrame::Builder()
+                   .set_video_frame_buffer(std::move(buffer))
+                   .set_rotation(webrtc::kVideoRotation_0)
+                   .set_timestamp_us(encoded_frame.timestamp_us)
+                   .build();
+
+  return source_->on_captured_frame(frame, frame_metadata);
+}
+
+bool VideoTrackSource::capture_encoded_layers(
+    const EncodedVideoFrameData& encoded_frame,
+    rust::Slice<const EncodedLayerData> layers,
+    rust::Slice<const uint8_t> payload,
+    const FrameMetadata& frame_metadata) const {
+  if (layers.empty() || layers.size() > livekit::kMaxEncodedLayers) {
+    return false;
+  }
+  std::vector<livekit::EncodedLayer> native_layers;
+  native_layers.reserve(layers.size());
+  for (size_t i = 0; i < layers.size(); ++i) {
+    const EncodedLayerData& layer = layers[i];
+    if (layer.offset > payload.size() ||
+        layer.size > payload.size() - layer.offset) {
+      return false;
+    }
+    livekit::EncodedLayer native;
+    native.width = layer.width;
+    native.height = layer.height;
+    native.frame_type = ToNativeEncodedFrameType(layer.frame_type);
+    if (layer.size > 0) {
+      native.payload = CopyEncodedPayload(encoded_frame.codec,
+                                          payload.data() + layer.offset,
+                                          layer.size);
+    }
+    native_layers.push_back(std::move(native));
+  }
+  auto buffer = webrtc::make_ref_counted<livekit::EncodedVideoFrameBuffer>(
+      ToNativeEncodedCodec(encoded_frame.codec), std::move(native_layers),
+      source_->encoded_signals());
 
   auto frame = webrtc::VideoFrame::Builder()
                    .set_video_frame_buffer(std::move(buffer))
@@ -296,15 +387,27 @@ bool VideoTrackSource::capture_encoded_frame(
 }
 
 bool VideoTrackSource::take_keyframe_request() const {
-  return source_->keyframe_request_flag()->exchange(false,
-                                                    std::memory_order_relaxed);
+  return take_layer_keyframe_request(0);
 }
 
 EncodedRateControlRequest VideoTrackSource::take_rate_control_request() const {
-  auto request = source_->rate_control_state()->Take();
+  return take_layer_rate_control_request(0);
+}
+
+bool VideoTrackSource::take_layer_keyframe_request(size_t layer) const {
+  return source_->encoded_signals()->TakeKeyframeRequest(layer);
+}
+
+EncodedRateControlRequest VideoTrackSource::take_layer_rate_control_request(
+    size_t layer) const {
+  auto request = source_->encoded_signals()->TakeRate(layer);
   return EncodedRateControlRequest{request.has_request,
                                    request.target_bitrate_bps,
                                    request.framerate_fps};
+}
+
+int64_t VideoTrackSource::layer_idle_ms(size_t layer) const {
+  return source_->encoded_signals()->MillisSinceWanted(layer);
 }
 
 void VideoTrackSource::set_packet_trailer_handler(

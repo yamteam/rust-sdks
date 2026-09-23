@@ -130,7 +130,28 @@ pub(crate) fn prepare_publish(
             });
         }
     }
+    apply_bitrate_allocation(options, &mut encodings);
     (req, encodings)
+}
+
+/// Puts the bitrate floor on the lowest layer and the allocator priority on the first encoding,
+/// the only places where libwebrtc accepts them for a whole track.
+fn apply_bitrate_allocation(
+    options: &TrackPublishOptions,
+    encodings: &mut [RtpEncodingParameters],
+) {
+    if let Some(min_bitrate) = options.min_bitrate {
+        if let Some(lowest) =
+            encodings.iter_mut().min_by_key(|encoding| encoding.max_bitrate.unwrap_or(u64::MAX))
+        {
+            lowest.min_bitrate = Some(min_bitrate);
+        }
+    }
+    if let Some(priority) = options.bitrate_priority {
+        if let Some(first) = encodings.first_mut() {
+            first.bitrate_priority = Some(priority);
+        }
+    }
 }
 
 /// Applies the video sender settings that must be in place before media flows: the degradation
@@ -1287,6 +1308,45 @@ impl LocalParticipant {
 mod tests {
     use super::*;
     use crate::options::FrameMetadataFeatures;
+
+    fn layers(max_bitrates: &[u64]) -> Vec<RtpEncodingParameters> {
+        max_bitrates
+            .iter()
+            .map(|bitrate| RtpEncodingParameters {
+                max_bitrate: Some(*bitrate),
+                ..Default::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bitrate_floor_goes_to_lowest_layer_and_priority_to_first() {
+        let options = TrackPublishOptions {
+            min_bitrate: Some(100_000),
+            bitrate_priority: Some(4.0),
+            ..Default::default()
+        };
+        let mut encodings = layers(&[3_000_000, 200_000, 800_000]);
+
+        apply_bitrate_allocation(&options, &mut encodings);
+
+        let floors: Vec<_> = encodings.iter().map(|encoding| encoding.min_bitrate).collect();
+        let priorities: Vec<_> =
+            encodings.iter().map(|encoding| encoding.bitrate_priority).collect();
+        assert_eq!(floors, [None, Some(100_000), None]);
+        assert_eq!(priorities, [Some(4.0), None, None]);
+    }
+
+    #[test]
+    fn bitrate_allocation_is_untouched_by_default() {
+        let mut encodings = layers(&[200_000, 800_000]);
+
+        apply_bitrate_allocation(&TrackPublishOptions::default(), &mut encodings);
+
+        assert!(encodings
+            .iter()
+            .all(|encoding| encoding.min_bitrate.is_none() && encoding.bitrate_priority.is_none()));
+    }
 
     #[test]
     fn timing_subscribers_request_video_sender_transformer_without_frame_metadata() {

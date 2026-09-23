@@ -291,6 +291,8 @@ pub struct TrackPublishOptions {
     /// encoding is produced and that mode is forwarded to libwebrtc to
     /// enable true SVC for VP9/AV1. Has no effect for VP8/H264.
     pub scalability_mode: Option<String>,
+    pub min_bitrate: Option<u64>,
+    pub bitrate_priority: Option<f64>,
     /// Controls how the encoder trades off between resolution and framerate
     /// when bandwidth is constrained.
     ///
@@ -322,6 +324,8 @@ impl Default for TrackPublishOptions {
             video_encoder: VideoEncoderBackend::Auto,
             fec: FecProtection::adaptive(),
             scalability_mode: None,
+            min_bitrate: None,
+            bitrate_priority: None,
             degradation_preference: None,
         }
     }

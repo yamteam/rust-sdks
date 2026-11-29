@@ -29,6 +29,95 @@ use {
 mod common;
 
 #[cfg(feature = "__lk-e2e-test")]
+#[tokio::test]
+async fn opted_out_video_keeps_audio_and_default_video_encrypted() -> Result<()> {
+    use livekit::{
+        e2ee::{
+            key_provider::{KeyProvider, KeyProviderOptions},
+            EncryptionType,
+        },
+        options::TrackPublishOptions,
+        webrtc::{
+            audio_source::{native::NativeAudioSource, RtcAudioSource},
+            video_source::{native::NativeVideoSource, RtcVideoSource, VideoResolution},
+        },
+        E2eeOptions, RoomOptions,
+    };
+
+    let options = || {
+        let mut options = RoomOptions::default();
+        options.encryption = Some(E2eeOptions {
+            key_provider: KeyProvider::with_shared_key(KeyProviderOptions::default(), vec![42; 32]),
+            encryption_type: EncryptionType::Gcm,
+        });
+        options
+    };
+    let mut rooms = common::test_rooms_with_options([options().into(), options().into()]).await?;
+    let (sender, _) = rooms.pop().ok_or_else(|| anyhow!("missing sender"))?;
+    let (receiver, mut events) = rooms.pop().ok_or_else(|| anyhow!("missing receiver"))?;
+    let participant = sender.local_participant();
+
+    let audio = NativeAudioSource::new(Default::default(), 48_000, 1, 1_000);
+    let audio = LocalAudioTrack::create_audio_track("mic", RtcAudioSource::Native(audio));
+    let mic = participant
+        .publish_track(
+            LocalTrack::Audio(audio),
+            TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() },
+        )
+        .await?;
+
+    let video = |name| {
+        let source = NativeVideoSource::new(VideoResolution { width: 320, height: 180 }, false);
+        LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source))
+    };
+    let plain = participant
+        .publish_unencrypted_video_track(
+            video("screen"),
+            TrackPublishOptions { source: TrackSource::Screenshare, ..Default::default() },
+        )
+        .await?;
+    let encrypted = participant
+        .publish_track(
+            LocalTrack::Video(video("camera")),
+            TrackPublishOptions { source: TrackSource::Camera, ..Default::default() },
+        )
+        .await?;
+
+    assert_eq!(mic.encryption_type(), EncryptionType::Gcm);
+    assert_eq!(plain.encryption_type(), EncryptionType::None);
+    assert_eq!(encrypted.encryption_type(), EncryptionType::Gcm);
+
+    let cryptors = sender.e2ee_manager().frame_cryptors();
+    let identity = participant.identity();
+    assert!(cryptors.contains_key(&(identity.clone(), mic.sid())));
+    assert!(!cryptors.contains_key(&(identity.clone(), plain.sid())));
+    assert!(cryptors.contains_key(&(identity, encrypted.sid())));
+
+    let received = timeout(Duration::from_secs(10), async {
+        let mut tracks = std::collections::HashMap::new();
+        while tracks.len() < 3 {
+            let Some(event) = events.recv().await else {
+                return Err(anyhow!(
+                    "receiver disconnected before the publication updates arrived"
+                ));
+            };
+            if let RoomEvent::TrackPublished { publication, .. } = event {
+                tracks.insert(publication.sid(), publication.encryption_type());
+            }
+        }
+        Ok(tracks)
+    })
+    .await??;
+    assert_eq!(received.get(&mic.sid()), Some(&EncryptionType::Gcm));
+    assert_eq!(received.get(&plain.sid()), Some(&EncryptionType::None));
+    assert_eq!(received.get(&encrypted.sid()), Some(&EncryptionType::Gcm));
+
+    sender.close().await?;
+    receiver.close().await?;
+    Ok(())
+}
+
+#[cfg(feature = "__lk-e2e-test")]
 struct VideoTestParams {
     codec: VideoCodec,
     width: u32,

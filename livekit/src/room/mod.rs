@@ -1812,7 +1812,7 @@ impl RoomSession {
                         // object and update it in place.
                         let previous_sid = publication.sid();
                         let _ = lp.unpublish_track(&previous_sid).await;
-                        match lp.publish_track(track.clone(), publication.publish_options()).await {
+                        match lp.republish_track(track.clone(), &publication).await {
                             Ok(new_publication) => {
                                 republish_session.dispatcher.dispatch(
                                     &RoomEvent::LocalTrackRepublished {

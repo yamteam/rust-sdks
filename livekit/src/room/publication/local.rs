@@ -23,6 +23,7 @@ use crate::{e2ee::EncryptionType, options::TrackPublishOptions, prelude::*};
 #[derive(Default)]
 struct LocalInfo {
     publish_options: Mutex<TrackPublishOptions>,
+    video_encryption_disabled: bool,
 }
 
 #[derive(Clone)]
@@ -42,11 +43,20 @@ impl Debug for LocalTrackPublication {
 }
 
 impl LocalTrackPublication {
-    pub(crate) fn new(info: proto::TrackInfo, track: LocalTrack) -> Self {
+    pub(crate) fn new(
+        info: proto::TrackInfo,
+        track: LocalTrack,
+        video_encryption_disabled: bool,
+    ) -> Self {
         Self {
             inner: super::new_inner(info, Some(track.into())),
-            local: Arc::new(LocalInfo::default()),
+            local: Arc::new(LocalInfo { video_encryption_disabled, ..Default::default() }),
         }
+    }
+
+    /// Whether the caller explicitly opted this video publication out of room encryption.
+    pub(crate) fn video_encryption_disabled(&self) -> bool {
+        self.local.video_encryption_disabled
     }
 
     pub(crate) fn on_muted(&self, f: impl Fn(TrackPublication) + Send + 'static) {

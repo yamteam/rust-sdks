@@ -382,7 +382,36 @@ impl LocalParticipant {
         track: LocalTrack,
         options: TrackPublishOptions,
     ) -> RoomResult<LocalTrackPublication> {
-        self.publish_track_with_video_send_encodings(track, options, None).await
+        self.publish_track_with_video_send_encodings(track, options, None, false).await
+    }
+
+    /// Publishes video without end-to-end encryption in a room that encrypts other tracks.
+    ///
+    /// The media server can read this video. Use this only when the room's security
+    /// policy explicitly allows unencrypted video. Audio keeps the room encryption
+    /// policy and must be published through [Self::publish_track].
+    pub async fn publish_unencrypted_video_track(
+        &self,
+        track: LocalVideoTrack,
+        options: TrackPublishOptions,
+    ) -> RoomResult<LocalTrackPublication> {
+        self.publish_track_with_video_send_encodings(LocalTrack::Video(track), options, None, true)
+            .await
+    }
+
+    /// Restores the publication's original encryption choice during a full reconnect.
+    pub(crate) async fn republish_track(
+        &self,
+        track: LocalTrack,
+        publication: &LocalTrackPublication,
+    ) -> RoomResult<LocalTrackPublication> {
+        self.publish_track_with_video_send_encodings(
+            track,
+            publication.publish_options(),
+            None,
+            publication.video_encryption_disabled(),
+        )
+        .await
     }
 
     /// Publishes a track without providing video send encodings to WebRTC.
@@ -393,7 +422,7 @@ impl LocalParticipant {
         track: LocalTrack,
         options: TrackPublishOptions,
     ) -> RoomResult<LocalTrackPublication> {
-        self.publish_track_with_video_send_encodings(track, options, Some(Vec::new())).await
+        self.publish_track_with_video_send_encodings(track, options, Some(Vec::new()), false).await
     }
 
     async fn publish_track_with_video_send_encodings(
@@ -401,6 +430,7 @@ impl LocalParticipant {
         track: LocalTrack,
         mut options: TrackPublishOptions,
         video_send_encodings: Option<Vec<RtpEncodingParameters>>,
+        video_encryption_disabled: bool,
     ) -> RoomResult<LocalTrackPublication> {
         if let LocalTrack::Video(_) = &track {
             // Settle the codec before announcing the track, so the server,
@@ -409,7 +439,12 @@ impl LocalParticipant {
             options.video_codec = negotiable_video_codec(&options)?;
         }
 
-        let disable_red = self.local.encryption_type != EncryptionType::None || !options.red;
+        let encryption = if video_encryption_disabled && matches!(&track, LocalTrack::Video(_)) {
+            EncryptionType::None
+        } else {
+            self.local.encryption_type
+        };
+        let disable_red = encryption != EncryptionType::None || !options.red;
 
         let mut req = proto::AddTrackRequest {
             cid: track.rtc_track().id(),
@@ -419,7 +454,7 @@ impl LocalParticipant {
             source: proto::TrackSource::from(options.source) as i32,
             disable_dtx: !options.dtx,
             disable_red,
-            encryption: proto::encryption::Type::from(self.local.encryption_type) as i32,
+            encryption: proto::encryption::Type::from(encryption) as i32,
             stream: options.stream.clone(),
             ..Default::default()
         };
@@ -475,7 +510,9 @@ impl LocalParticipant {
             }
         }
         if let Some(min_bitrate) = options.min_bitrate {
-            if let Some(lowest) = encodings.iter_mut().min_by_key(|encoding| encoding.max_bitrate.unwrap_or(u64::MAX)) {
+            if let Some(lowest) =
+                encodings.iter_mut().min_by_key(|encoding| encoding.max_bitrate.unwrap_or(u64::MAX))
+            {
                 lowest.min_bitrate = Some(min_bitrate);
             }
         }
@@ -485,7 +522,11 @@ impl LocalParticipant {
             }
         }
         let track_info = self.inner.rtc_engine.add_track(req).await?;
-        let publication = LocalTrackPublication::new(track_info.clone(), track.clone());
+        let publication = LocalTrackPublication::new(
+            track_info.clone(),
+            track.clone(),
+            video_encryption_disabled,
+        );
         track.update_info(track_info); // Update sid + source
 
         // set track for publication to listen mute/unmute events

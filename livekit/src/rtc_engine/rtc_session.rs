@@ -728,8 +728,10 @@ impl RtcSession {
             (&inner.data_track_dc, DATA_TRACK_DC_LABEL),
         ] {
             let weak_inner = Arc::downgrade(&inner);
+            let shutdown = close_rx.clone();
             dc.on_state_change(Some(Box::new(move |state| {
-                if state != DataChannelState::Closed {
+                // Session close signals the tasks before joining them and closing the transports.
+                if state != DataChannelState::Closed || *shutdown.borrow() {
                     return;
                 }
                 let Some(inner) = weak_inner.upgrade() else {

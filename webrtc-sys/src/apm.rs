@@ -49,6 +49,14 @@ pub mod ffi {
             high_pass_filter_enabled: bool,
             noise_suppression_enabled: bool,
         ) -> UniquePtr<AudioProcessingModule>;
+
+        fn create_apm_tuned(
+            echo_canceller_enabled: bool,
+            gain_controller_enabled: bool,
+            high_pass_filter_enabled: bool,
+            noise_suppression_enabled: bool,
+            max_gain_db: f32,
+        ) -> UniquePtr<AudioProcessingModule>;
     }
 }
 

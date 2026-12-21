@@ -31,12 +31,17 @@ struct AudioProcessingConfig {
   bool gain_controller_enabled;
   bool high_pass_filter_enabled;
   bool noise_suppression_enabled;
+  // Предел усиления AGC2, дБ; 0 - дефолт WebRTC (50).
+  float max_gain_db;
 
   webrtc::AudioProcessing::Config ToWebrtcConfig() const {
     webrtc::AudioProcessing::Config config;
     config.echo_canceller.enabled = echo_canceller_enabled;
     config.gain_controller2.enabled = gain_controller_enabled;
     config.gain_controller2.adaptive_digital.enabled = gain_controller_enabled;
+    if (max_gain_db > 0.0f) {
+      config.gain_controller2.adaptive_digital.max_gain_db = max_gain_db;
+    }
     config.high_pass_filter.enabled = high_pass_filter_enabled;
     config.noise_suppression.enabled = noise_suppression_enabled;
     return config;
@@ -72,5 +77,12 @@ std::unique_ptr<AudioProcessingModule> create_apm(
     bool gain_controller_enabled,
     bool high_pass_filter_enabled,
     bool noise_suppression_enabled);
+
+std::unique_ptr<AudioProcessingModule> create_apm_tuned(
+    bool echo_canceller_enabled,
+    bool gain_controller_enabled,
+    bool high_pass_filter_enabled,
+    bool noise_suppression_enabled,
+    float max_gain_db);
 
 }  // namespace livekit_ffi

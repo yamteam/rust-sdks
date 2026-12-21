@@ -38,6 +38,25 @@ impl AudioProcessingModule {
         }
     }
 
+    /// Как [`Self::new`], но с пределом усиления AGC2 в дБ (`0` - дефолт WebRTC).
+    pub fn new_tuned(
+        echo_canceller_enabled: bool,
+        gain_controller_enabled: bool,
+        high_pass_filter_enabled: bool,
+        noise_suppression_enabled: bool,
+        max_gain_db: f32,
+    ) -> Self {
+        Self {
+            sys_handle: sys_apm::create_apm_tuned(
+                echo_canceller_enabled,
+                gain_controller_enabled,
+                high_pass_filter_enabled,
+                noise_suppression_enabled,
+                max_gain_db,
+            ),
+        }
+    }
+
     pub fn process_stream(
         &mut self,
         data: &mut [i16],

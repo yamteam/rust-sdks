@@ -62,11 +62,23 @@ std::unique_ptr<AudioProcessingModule> create_apm(
     bool gain_controller_enabled,
     bool high_pass_filter_enabled,
     bool noise_suppression_enabled) {
+  return create_apm_tuned(echo_canceller_enabled, gain_controller_enabled,
+                         high_pass_filter_enabled, noise_suppression_enabled,
+                         0.0f);
+}
+
+std::unique_ptr<AudioProcessingModule> create_apm_tuned(
+    bool echo_canceller_enabled,
+    bool gain_controller_enabled,
+    bool high_pass_filter_enabled,
+    bool noise_suppression_enabled,
+    float max_gain_db) {
   AudioProcessingConfig config;
   config.echo_canceller_enabled = echo_canceller_enabled;
   config.gain_controller_enabled = gain_controller_enabled;
   config.high_pass_filter_enabled = high_pass_filter_enabled;
   config.noise_suppression_enabled = noise_suppression_enabled;
+  config.max_gain_db = max_gain_db;
   return std::make_unique<AudioProcessingModule>(config);
 }
 

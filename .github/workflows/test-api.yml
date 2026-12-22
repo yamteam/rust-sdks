@@ -39,6 +39,8 @@ jobs:
   # The job name stays `livekit-api` for continuity even though this matrix now
   # also covers livekit-signaling.
   livekit-api:
+    # Linux-only: the mock server is a Docker service container, which GitHub
+    # does not support on Windows runners.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

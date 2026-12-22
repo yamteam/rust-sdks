@@ -41,7 +41,7 @@ permissions:
 
 jobs:
   resolve-tag:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     outputs:
       tag_name: ${{ steps.get-tag.outputs.tag_name }}
       version: ${{ steps.get-tag.outputs.version }}
@@ -52,6 +52,7 @@ jobs:
         # injection).
         env:
           INPUT_TAG: ${{ inputs.tag_name }}
+        shell: bash
         run: |
           set -euo pipefail
           TAG="$INPUT_TAG"

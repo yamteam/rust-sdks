@@ -29,7 +29,7 @@ env:
 
 jobs:
   generate_protobuf:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     name: Generating protobuf
     # The "Add changes" step pushes the regenerated bindings to the PR branch.
     permissions:
@@ -38,6 +38,7 @@ jobs:
     defaults:
       run:
         working-directory: ${{ env.PACKAGE_DIR }}
+        shell: bash
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

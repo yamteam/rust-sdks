@@ -5,6 +5,9 @@ on:
 jobs:
   license-check:
     name: License Check
+    # Linux-only: addlicense runs as a Docker image, and Windows runners cannot
+    # run Linux containers. Expanding the repo-wide glob in Git Bash would also
+    # exceed the Windows command line limit.
     runs-on: ubuntu-latest
     permissions:
       contents: read

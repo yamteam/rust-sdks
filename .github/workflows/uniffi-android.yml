@@ -35,11 +35,12 @@ jobs:
   # livekit-ffi/support/android/gradle.properties.
   registry:
     name: Ask Maven Central for the version
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     outputs:
       exists: ${{ steps.ask.outputs.exists }}
     steps:
       - id: ask
+        shell: bash
         env:
           URL: https://repo1.maven.org/maven2/io/livekit/livekit-ffi-android/${{ inputs.version }}/
           WHAT: io.livekit:livekit-ffi-android ${{ inputs.version }}

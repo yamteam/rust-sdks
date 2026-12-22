@@ -27,10 +27,11 @@ jobs:
   check-crates-published:
     name: Check crates exist on crates.io
     if: startsWith(github.head_ref, 'release/')
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - run: .github/scripts/check_crates_published.sh
+        shell: bash
 
   # Fails a PR that changes a package of verwalter.toml without a changeset,
   # or with a changeset level below what the change of the public API needs.
@@ -38,7 +39,7 @@ jobs:
   # On the release PR, this job runs the publish dry run instead.
   check-changeset:
     name: Check for changeset
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

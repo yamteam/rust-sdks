@@ -19,7 +19,7 @@ permissions:
 jobs:
   changes:
     name: Detect Changes
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     outputs:
       core: ${{ steps.filter.outputs.core }}
       dart: ${{ steps.filter.outputs.dart }}
@@ -167,7 +167,7 @@ jobs:
   # require only this job. Intentional path-based skips are accepted.
   ci:
     name: CI
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     needs:
       - changes
       - formatting
@@ -183,6 +183,7 @@ jobs:
       - name: Reject incomplete validation
         env:
           NEEDS_JSON: ${{ toJson(needs) }}
+        shell: bash
         run: |
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' \
             <<< "$NEEDS_JSON"

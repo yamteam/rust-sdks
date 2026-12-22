@@ -58,7 +58,7 @@ jobs:
       - run: pnpm install
 
       - name: generate JS stubs
-        run: ./generate_proto.sh
+        run: bash ./generate_proto.sh
 
       - name: Add changes
         uses: EndBug/add-and-commit@a94899bca583c204427a224a7af87c02f9b325d5 # v9.1.4
